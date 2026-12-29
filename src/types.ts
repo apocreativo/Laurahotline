@@ -13,6 +13,7 @@ export interface PublicSettings {
   whatsappNumber: string;
   whatsappMessage: string;
   maxDurationSec: number;
+  maxAudioBytes?: number;
 }
 
 export interface VoiceMessageRecord {

@@ -294,8 +294,10 @@ export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardPr
       return;
     }
 
-    if (file.size > 12 * 1024 * 1024) {
-      setErrorMsg('El audio supera 12 MB.');
+    const maxBytes = settings.maxAudioBytes || 3 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      const maxMb = Math.round(maxBytes / (1024 * 1024));
+      setErrorMsg(`El audio supera ${maxMb} MB.`);
       return;
     }
 
@@ -388,7 +390,7 @@ export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardPr
   );
 
   return (
-    <div className="relative w-full max-w-md rounded-3xl glass-hotline-card p-7 sm:p-8 text-[#fff6f8]">
+    <div className="relative w-full max-w-md rounded-3xl glass-hotline-card p-5 sm:p-8 text-[#fff6f8]">
       {/* Playful sticky-note accent echoed from the studio wall */}
       <div
         aria-hidden="true"
@@ -408,12 +410,12 @@ export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardPr
       />
 
       {/* Hotline Header */}
-      <div className="text-center space-y-1.5 mb-6 drop-shadow-[0_2px_8px_rgba(18,6,11,0.8)]">
+      <div className="text-center space-y-1 mb-5 sm:mb-6 drop-shadow-[0_2px_8px_rgba(18,6,11,0.8)]">
         <div className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[#ffe0ec] tracking-wide">
           <PhoneCall className="w-3.5 h-3.5" />
           <span>Buzón de voz privado · 24/7</span>
         </div>
-        <h2 className="font-display text-2xl sm:text-[1.65rem] leading-snug font-semibold text-white tracking-tight text-balance">
+        <h2 className="font-display text-xl sm:text-[1.65rem] leading-snug font-semibold text-white tracking-tight text-balance">
           Deja tu mensaje de desahogo, te escuchamos
         </h2>
       </div>

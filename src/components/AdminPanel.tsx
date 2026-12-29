@@ -381,7 +381,10 @@ export function AdminPanel({ onClose, onSettingsUpdated, maxDurationSec }: Admin
         body: JSON.stringify({ currentPasscode: curr, newPasscode: next }),
       });
 
-      const payload = (await res.json().catch(() => ({}))) as { error?: string };
+      const payload = (await res.json().catch(() => ({}))) as {
+        token?: string;
+        error?: string;
+      };
       if (!res.ok) {
         setPassNotice({
           type: 'error',
@@ -390,6 +393,9 @@ export function AdminPanel({ onClose, onSettingsUpdated, maxDurationSec }: Admin
         return;
       }
 
+      if (payload.token) {
+        setToken(payload.token);
+      }
       setCurrentPasscode('');
       setNewPasscode('');
       setConfirmNewPasscode('');
