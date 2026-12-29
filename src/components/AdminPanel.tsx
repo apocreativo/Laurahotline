@@ -415,7 +415,7 @@ export function AdminPanel({ onClose, onSettingsUpdated, maxDurationSec }: Admin
       if (statusFilter === 'starred' && !m.starred) return false;
       if (topicFilter !== 'all' && m.topic !== topicFilter) return false;
       if (query) {
-        const hay = `${m.callerName} ${m.note} ${m.contact} ${m.topic}`.toLowerCase();
+        const hay = `${m.callerName} ${m.callerEmail || ''} ${m.note} ${m.contact} ${m.topic}`.toLowerCase();
         if (!hay.includes(query)) return false;
       }
       return true;
@@ -780,6 +780,17 @@ export function AdminPanel({ onClose, onSettingsUpdated, maxDurationSec }: Admin
                             )}
                           </div>
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#6c575d]">
+                            {msg.callerEmail && (
+                              <>
+                                <a
+                                  href={`mailto:${encodeURIComponent(msg.callerEmail)}`}
+                                  className="text-[#a91e30] hover:underline font-medium"
+                                >
+                                  {msg.callerEmail}
+                                </a>
+                                <span aria-hidden="true">·</span>
+                              </>
+                            )}
                             <span>{msg.topic}</span>
                             <span aria-hidden="true">·</span>
                             <span>{formatDateTime(msg.createdAt)}</span>

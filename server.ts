@@ -35,17 +35,33 @@ const ALLOWED_TOPICS = new Set([
   'Otro',
 ]);
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
 const MIME_TO_EXT = new Map<string, string>([
   ['audio/webm', '.webm'],
+  ['audio/x-webm', '.webm'],
+  ['video/webm', '.webm'],
   ['audio/ogg', '.ogg'],
+  ['audio/opus', '.ogg'],
   ['audio/mp4', '.m4a'],
   ['audio/x-m4a', '.m4a'],
+  ['audio/m4a', '.m4a'],
+  ['audio/mp4a-latm', '.m4a'],
+  ['video/mp4', '.m4a'],
   ['audio/aac', '.aac'],
+  ['audio/x-aac', '.aac'],
   ['audio/mpeg', '.mp3'],
   ['audio/mp3', '.mp3'],
+  ['audio/x-mp3', '.mp3'],
   ['audio/wav', '.wav'],
   ['audio/x-wav', '.wav'],
   ['audio/wave', '.wav'],
+  ['audio/vnd.wave', '.wav'],
+  ['audio/flac', '.flac'],
+  ['audio/x-flac', '.flac'],
+  ['audio/3gpp', '.3gp'],
+  ['audio/3gpp2', '.3gp'],
+  ['audio/x-caf', '.caf'],
 ]);
 
 const DEFAULT_WHATSAPP_MESSAGE =
@@ -54,6 +70,7 @@ const DEFAULT_WHATSAPP_MESSAGE =
 interface StoredMessage {
   id: string;
   callerName: string;
+  callerEmail?: string;
   topic: string;
   note: string;
   contact: string;
@@ -248,6 +265,7 @@ function toPublicMessage(m: StoredMessage) {
   return {
     id: m.id,
     callerName: m.callerName,
+    callerEmail: m.callerEmail ?? '',
     topic: m.topic,
     note: m.note,
     contact: m.contact,
@@ -278,7 +296,15 @@ const upload = multer({
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
-app.use(express.json({ limit: '100kb' }));
+const smallJsonParser = express.json({ limit: '100kb' });
+const messageJsonParser = express.json({ limit: '18mb' });
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (req.path === '/api/messages' && req.method === 'POST') {
+    next();
+    return;
+  }
+  smallJsonParser(req, res, next);
+});
 
 // Public hotline settings (non-sensitive)
 app.get('/api/settings', (_req: Request, res: Response) => {
@@ -290,12 +316,188 @@ app.get('/api/settings', (_req: Request, res: Response) => {
   });
 });
 
-// Public voice message submission
-app.post('/api/messages', (req: Request, res: Response) => {
+function resolveAudioExtension(rawMime: string, originalName = ''): { mimeType: string; ext: string } | null {
+  const normalized = normalizeMimeType(rawMime);
+  const directExt = MIME_TO_EXT.get(normalized);
+  if (directExt) {
+    const cleanMime = normalized.startsWith('video/')
+      ? normalized.replace('video/', 'audio/')
+      : normalized;
+    return { mimeType: cleanMime, ext: directExt };
+  }
+  const lowerName = originalName.toLowerCase();
+  const extFallbacks: Array<[string, string, string]> = [
+    ['.webm', 'audio/webm', '.webm'],
+    ['.m4a', 'audio/mp4', '.m4a'],
+    ['.mp4', 'audio/mp4', '.m4a'],
+    ['.ogg', 'audio/ogg', '.ogg'],
+    ['.mp3', 'audio/mpeg', '.mp3'],
+    ['.wav', 'audio/wav', '.wav'],
+    ['.aac', 'audio/aac', '.aac'],
+    ['.flac', 'audio/flac', '.flac'],
+    ['.3gp', 'audio/3gpp', '.3gp'],
+    ['.caf', 'audio/x-caf', '.caf'],
+  ];
+  if (!normalized || normalized === 'application/octet-stream') {
+    for (const [suffix, fallbackMime, ext] of extFallbacks) {
+      if (lowerName.endsWith(suffix)) {
+        return { mimeType: fallbackMime, ext };
+      }
+    }
+    return { mimeType: 'audio/webm', ext: '.webm' };
+  }
+  return null;
+}
+
+function persistVoiceMessage(
+  res: Response,
+  params: {
+    buffer: Buffer;
+    rawMime: string;
+    originalName?: string;
+    rawName: unknown;
+    rawEmail: unknown;
+    rawTopic: unknown;
+    rawNote: unknown;
+    rawContact: unknown;
+    rawDuration: unknown;
+  }
+): void {
+  const { buffer, rawMime, originalName, rawName, rawEmail, rawTopic, rawNote, rawContact, rawDuration } =
+    params;
+
+  if (!buffer || buffer.length < 64) {
+    res.status(400).json({ error: 'El mensaje de voz está vacío. Graba unos segundos antes de enviar.' });
+    return;
+  }
+
+  if (buffer.length > MAX_AUDIO_BYTES) {
+    res.status(413).json({ error: 'El audio supera el tamaño máximo permitido (12 MB).' });
+    return;
+  }
+
+  const callerName = typeof rawName === 'string' ? rawName.trim().slice(0, 80) : '';
+  if (!callerName) {
+    res.status(400).json({ error: 'Escribe tu nombre para enviar el mensaje.' });
+    return;
+  }
+
+  const callerEmail = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase().slice(0, 120) : '';
+  if (!callerEmail || !EMAIL_REGEX.test(callerEmail)) {
+    res.status(400).json({ error: 'Escribe un correo electrónico válido para enviar el mensaje.' });
+    return;
+  }
+
+  const resolvedType = resolveAudioExtension(rawMime, originalName);
+  if (!resolvedType) {
+    res.status(400).json({
+      error: 'Formato de audio no admitido. Usa grabación directa o archivos WebM, MP4, M4A, OGG, MP3 o WAV.',
+    });
+    return;
+  }
+
+  const rawTopicStr = typeof rawTopic === 'string' ? rawTopic.trim() : 'Desahogo';
+  const topic = ALLOWED_TOPICS.has(rawTopicStr) ? rawTopicStr : 'Desahogo';
+  const note = typeof rawNote === 'string' ? rawNote.trim().slice(0, 280) : '';
+  const contact = typeof rawContact === 'string' ? rawContact.trim().slice(0, 80) : '';
+  const parsedDuration = Number(rawDuration ?? 0);
+  const durationSec = Number.isFinite(parsedDuration)
+    ? Math.max(0, Math.min(MAX_DURATION_SEC + 30, Math.round(parsedDuration)))
+    : 0;
+
+  const id = crypto.randomUUID();
+  const fileName = `${id}${resolvedType.ext}`;
+  const targetPath = resolveAudioPath(fileName);
+  if (!targetPath) {
+    res.status(500).json({ error: 'Error interno al guardar el audio.' });
+    return;
+  }
+
+  try {
+    ensureDataDirs();
+    fs.writeFileSync(targetPath, buffer);
+
+    const newRecord: StoredMessage = {
+      id,
+      callerName,
+      callerEmail,
+      topic,
+      note,
+      contact,
+      durationSec,
+      mimeType: resolvedType.mimeType,
+      fileName,
+      fileSize: buffer.length,
+      createdAt: new Date().toISOString(),
+      listened: false,
+      starred: false,
+    };
+
+    const existing = getMessages();
+    existing.unshift(newRecord);
+    saveMessages(existing);
+
+    res.status(201).json({
+      id: newRecord.id,
+      createdAt: newRecord.createdAt,
+      topic: newRecord.topic,
+      callerName: newRecord.callerName,
+    });
+  } catch (err) {
+    console.error('Failed to persist voice message:', err);
+    if (fs.existsSync(targetPath)) {
+      try {
+        fs.unlinkSync(targetPath);
+      } catch {
+        // ignore cleanup failure
+      }
+    }
+    res.status(500).json({ error: 'No se pudo guardar el mensaje de voz.' });
+  }
+}
+
+// Public voice message submission (accepts JSON base64 or multipart/form-data)
+app.post('/api/messages', (req: Request, res: Response, next: NextFunction) => {
   const ipKey = `upload:${req.ip || 'unknown'}`;
-  if (!checkRateLimit(ipKey, 20, 10 * 60 * 1000)) {
+  if (!checkRateLimit(ipKey, 25, 10 * 60 * 1000)) {
     res.status(429).json({
       error: 'Has enviado muchos mensajes seguidos. Espera unos minutos e inténtalo de nuevo.',
+    });
+    return;
+  }
+
+  const contentType = (req.headers['content-type'] || '').toLowerCase();
+  if (contentType.includes('application/json')) {
+    messageJsonParser(req, res, (parseErr?: unknown) => {
+      if (parseErr) {
+        res.status(413).json({ error: 'El audio supera el tamaño máximo permitido (12 MB).' });
+        return;
+      }
+      const rawBase64 = typeof req.body?.audioBase64 === 'string' ? req.body.audioBase64.trim() : '';
+      if (!rawBase64) {
+        res.status(400).json({ error: 'El mensaje de voz está vacío. Graba unos segundos antes de enviar.' });
+        return;
+      }
+      const commaIdx = rawBase64.indexOf(',');
+      const pureBase64 = rawBase64.startsWith('data:') && commaIdx !== -1 ? rawBase64.slice(commaIdx + 1) : rawBase64;
+      let buffer: Buffer;
+      try {
+        buffer = Buffer.from(pureBase64, 'base64');
+      } catch {
+        res.status(400).json({ error: 'No se pudo decodificar el audio.' });
+        return;
+      }
+      persistVoiceMessage(res, {
+        buffer,
+        rawMime: typeof req.body?.mimeType === 'string' ? req.body.mimeType : '',
+        originalName: typeof req.body?.fileName === 'string' ? req.body.fileName : '',
+        rawName: req.body?.callerName,
+        rawEmail: req.body?.callerEmail,
+        rawTopic: req.body?.topic,
+        rawNote: req.body?.note,
+        rawContact: req.body?.contact,
+        rawDuration: req.body?.durationSec,
+      });
     });
     return;
   }
@@ -312,89 +514,25 @@ app.post('/api/messages', (req: Request, res: Response) => {
       return;
     }
     if (err) {
-      res.status(400).json({ error: 'No se pudo recibir el audio.' });
+      next(err);
       return;
     }
-
     const file = req.file;
-    if (!file || !file.buffer || file.buffer.length < 128) {
+    if (!file || !file.buffer) {
       res.status(400).json({ error: 'El mensaje de voz está vacío. Graba unos segundos antes de enviar.' });
       return;
     }
-
-    const mimeType = normalizeMimeType(file.mimetype || '');
-    const ext = MIME_TO_EXT.get(mimeType);
-    if (!ext) {
-      res.status(400).json({
-        error: 'Formato de audio no admitido. Usa grabación directa o archivos WebM, MP4, M4A, OGG, MP3 o WAV.',
-      });
-      return;
-    }
-
-    const rawName = typeof req.body?.callerName === 'string' ? req.body.callerName.trim() : '';
-    const callerName = rawName.length > 0 ? rawName.slice(0, 60) : 'Anónima';
-
-    const rawTopic = typeof req.body?.topic === 'string' ? req.body.topic.trim() : 'Desahogo';
-    const topic = ALLOWED_TOPICS.has(rawTopic) ? rawTopic : 'Desahogo';
-
-    const rawNote = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
-    const note = rawNote.slice(0, 280);
-
-    const rawContact = typeof req.body?.contact === 'string' ? req.body.contact.trim() : '';
-    const contact = rawContact.slice(0, 80);
-
-    const parsedDuration = Number(req.body?.durationSec ?? 0);
-    const durationSec = Number.isFinite(parsedDuration)
-      ? Math.max(0, Math.min(MAX_DURATION_SEC + 30, Math.round(parsedDuration)))
-      : 0;
-
-    const id = crypto.randomUUID();
-    const fileName = `${id}${ext}`;
-    const targetPath = resolveAudioPath(fileName);
-    if (!targetPath) {
-      res.status(500).json({ error: 'Error interno al guardar el audio.' });
-      return;
-    }
-
-    try {
-      ensureDataDirs();
-      fs.writeFileSync(targetPath, file.buffer);
-
-      const newRecord: StoredMessage = {
-        id,
-        callerName,
-        topic,
-        note,
-        contact,
-        durationSec,
-        mimeType,
-        fileName,
-        fileSize: file.buffer.length,
-        createdAt: new Date().toISOString(),
-        listened: false,
-        starred: false,
-      };
-
-      const existing = getMessages();
-      existing.unshift(newRecord);
-      saveMessages(existing);
-
-      res.status(201).json({
-        id: newRecord.id,
-        createdAt: newRecord.createdAt,
-        topic: newRecord.topic,
-        callerName: newRecord.callerName,
-      });
-    } catch {
-      if (fs.existsSync(targetPath)) {
-        try {
-          fs.unlinkSync(targetPath);
-        } catch {
-          // ignore cleanup failure
-        }
-      }
-      res.status(500).json({ error: 'No se pudo guardar el mensaje de voz.' });
-    }
+    persistVoiceMessage(res, {
+      buffer: file.buffer,
+      rawMime: file.mimetype || '',
+      originalName: file.originalname || '',
+      rawName: req.body?.callerName,
+      rawEmail: req.body?.callerEmail,
+      rawTopic: req.body?.topic,
+      rawNote: req.body?.note,
+      rawContact: req.body?.contact,
+      rawDuration: req.body?.durationSec,
+    });
   });
 });
 

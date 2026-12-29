@@ -68,12 +68,15 @@ export default function App() {
       {/* Single striking Hotline screen */}
       <main className="relative z-10 min-h-dvh max-w-6xl mx-auto px-5 sm:px-10 py-14 flex items-center justify-center lg:justify-between gap-10">
         <div className="w-full max-w-md space-y-6">
-          {/* Editorial hotline headline echoing the studio neon sign */}
-          <div className="space-y-2.5 text-center lg:text-left">
-            <h1 className="font-display italic text-[clamp(2rem,3.8vw,3rem)] leading-[1.08] font-semibold text-[#ffe4ef] neon-sign-glow text-balance">
-              No es personal, es hormonal
+          {/* Editorial hotline headline echoing the studio poster and neon sign */}
+          <div className="space-y-2 text-center lg:text-left">
+            <h1 className="font-display text-[clamp(2.2rem,4vw,3.25rem)] leading-[1.04] font-semibold text-white tracking-tight drop-shadow-[0_3px_14px_rgba(18,6,11,0.85)]">
+              Menopause Hotline
             </h1>
-            <p className="text-sm sm:text-base text-[#fff2f6] leading-relaxed text-balance drop-shadow-[0_2px_10px_rgba(18,6,11,0.75)]">
+            <p className="font-display italic text-[clamp(1.45rem,2.6vw,2.1rem)] leading-[1.12] font-semibold text-[#ffe4ef] neon-sign-glow text-balance">
+              No es personal, es hormonal
+            </p>
+            <p className="text-sm sm:text-base text-[#fff2f6] leading-relaxed text-balance drop-shadow-[0_2px_10px_rgba(18,6,11,0.75)] pt-1">
               Desahógate sin pena: deja tu mensaje con lo que quieras compartir, aquí te escuchamos.
             </p>
           </div>

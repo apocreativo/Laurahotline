@@ -18,19 +18,41 @@ const MIME_CANDIDATES = [
   'audio/ogg',
 ];
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
 function getSupportedMimeType(): string | undefined {
   if (typeof MediaRecorder === 'undefined') return undefined;
   return MIME_CANDIDATES.find((candidate) => MediaRecorder.isTypeSupported(candidate));
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = reader.result;
+      if (typeof result !== 'string') {
+        reject(new Error('Invalid audio data'));
+        return;
+      }
+      const commaIdx = result.indexOf(',');
+      resolve(commaIdx !== -1 ? result.slice(commaIdx + 1) : result);
+    };
+    reader.onerror = () => reject(new Error('Failed to read audio'));
+    reader.readAsDataURL(blob);
+  });
 }
 
 export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardProps) {
   const [stage, setStage] = useState<RecorderStage>('idle');
   const [elapsedSec, setElapsedSec] = useState(0);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
+  const [audioFileName, setAudioFileName] = useState('mensaje.webm');
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [audioDuration, setAudioDuration] = useState(0);
   const [isPlayingPreview, setIsPlayingPreview] = useState(false);
+
   const [callerName, setCallerName] = useState('');
+  const [callerEmail, setCallerEmail] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [whatsappNotice, setWhatsappNotice] = useState(false);
 
@@ -173,20 +195,31 @@ export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardPr
         stopWaveform();
         releaseStream();
 
-        const finalType = recorder.mimeType || mimeType || 'audio/webm';
+        const finalType =
+          recorder.mimeType || mimeType || chunksRef.current[0]?.type || 'audio/webm';
         const blob = new Blob(chunksRef.current, { type: finalType });
         const finalSec = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
 
-        if (blob.size < 128) {
+        if (blob.size < 64) {
           setErrorMsg('Audio muy corto. Intenta de nuevo.');
           setStage('idle');
           setElapsedSec(0);
           return;
         }
 
+        const base = finalType.split(';')[0].trim().toLowerCase();
+        const ext = base.includes('mp4')
+          ? 'm4a'
+          : base.includes('ogg')
+            ? 'ogg'
+            : base.includes('wav')
+              ? 'wav'
+              : 'webm';
+
         clearPreviewUrl();
         const url = URL.createObjectURL(blob);
         setAudioBlob(blob);
+        setAudioFileName(`mensaje.${ext}`);
         setAudioUrl(url);
         setAudioDuration(Math.min(finalSec, maxSec));
         setStage('preview');
@@ -256,7 +289,7 @@ export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardPr
     event.target.value = '';
     if (!file) return;
 
-    if (!file.type.startsWith('audio/')) {
+    if (!file.type.startsWith('audio/') && !/\.(m4a|mp3|ogg|wav|webm|aac|flac|3gp)$/i.test(file.name)) {
       setErrorMsg('Elige un archivo de audio válido.');
       return;
     }
@@ -268,6 +301,7 @@ export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardPr
 
     clearPreviewUrl();
     setAudioBlob(file);
+    setAudioFileName(file.name || 'mensaje.m4a');
     setAudioUrl(URL.createObjectURL(file));
     setAudioDuration(0);
     setStage('preview');
@@ -289,45 +323,51 @@ export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardPr
     e.preventDefault();
     if (!audioBlob) return;
 
+    const cleanName = callerName.trim();
+    const cleanEmail = callerEmail.trim().toLowerCase();
+
+    if (!cleanName) {
+      setErrorMsg('Escribe tu nombre para enviar el mensaje.');
+      return;
+    }
+    if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
+      setErrorMsg('Escribe un correo electrónico válido para enviar el mensaje.');
+      return;
+    }
+
     setErrorMsg(null);
     setStage('uploading');
 
-    const mimeBase = (audioBlob.type || 'audio/webm').split(';')[0].trim();
-    const extMap: Record<string, string> = {
-      'audio/webm': 'webm',
-      'audio/mp4': 'm4a',
-      'audio/x-m4a': 'm4a',
-      'audio/ogg': 'ogg',
-      'audio/mpeg': 'mp3',
-      'audio/wav': 'wav',
-      'audio/x-wav': 'wav',
-      'audio/aac': 'aac',
-    };
-    const ext = extMap[mimeBase] ?? 'webm';
-
-    const formData = new FormData();
-    formData.append('audio', audioBlob, `mensaje.${ext}`);
-    formData.append('callerName', callerName.trim() || 'Anónima');
-    formData.append('topic', 'Desahogo');
-    formData.append('durationSec', String(Math.round(audioDuration || elapsedSec)));
-
     try {
+      const audioBase64 = await blobToBase64(audioBlob);
       const response = await fetch('/api/messages', {
         method: 'POST',
-        body: formData,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audioBase64,
+          mimeType: audioBlob.type || 'audio/webm',
+          fileName: audioFileName,
+          callerName: cleanName,
+          callerEmail: cleanEmail,
+          topic: 'Desahogo',
+          durationSec: Math.round(audioDuration || elapsedSec),
+        }),
       });
 
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
-        setErrorMsg(payload.error || 'No se pudo enviar. Intenta de nuevo.');
+        setErrorMsg(
+          payload.error || `No se pudo enviar (${response.status}). Intenta de nuevo.`
+        );
         setStage('preview');
         return;
       }
 
       setCallerName('');
+      setCallerEmail('');
       setStage('sent');
     } catch {
-      setErrorMsg('Error de conexión.');
+      setErrorMsg('Error de conexión. Intenta de nuevo.');
       setStage('preview');
     }
   };
@@ -358,18 +398,18 @@ export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardPr
       />
 
       {/* Hotline Header */}
-      <div className="text-center space-y-1.5 mb-7 drop-shadow-[0_2px_8px_rgba(18,6,11,0.8)]">
+      <div className="text-center space-y-1.5 mb-6 drop-shadow-[0_2px_8px_rgba(18,6,11,0.8)]">
         <div className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-[#ffe0ec] tracking-wide">
           <PhoneCall className="w-3.5 h-3.5" />
           <span>Buzón de voz privado · 24/7</span>
         </div>
-        <h2 className="font-display text-3xl sm:text-[2.15rem] leading-tight font-semibold text-white tracking-tight">
-          Menopause Hotline
+        <h2 className="font-display text-2xl sm:text-[1.65rem] leading-snug font-semibold text-white tracking-tight text-balance">
+          Deja tu mensaje de desahogo, te escuchamos
         </h2>
       </div>
 
       {stage === 'idle' && (
-        <div className="flex flex-col items-center gap-4 py-3">
+        <div className="flex flex-col items-center gap-4 py-2">
           <button
             type="button"
             onClick={startRecording}
@@ -378,12 +418,12 @@ export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardPr
           >
             <Mic className="w-11 h-11" />
           </button>
-          <div className="text-center space-y-1 pt-1">
+          <div className="text-center space-y-1 pt-1 drop-shadow-[0_2px_6px_rgba(18,6,11,0.8)]">
             <p className="text-sm font-semibold text-white">Toca para grabar tu mensaje</p>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="text-xs text-[#f6ceda] hover:text-white underline underline-offset-4 transition-colors"
+              className="text-xs text-[#ffe0ec] hover:text-white underline underline-offset-4 transition-colors"
             >
               o subir una nota de audio
             </button>
@@ -393,7 +433,7 @@ export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardPr
 
       {stage === 'recording' && (
         <div className="flex flex-col items-center gap-4 py-2">
-          <div className="flex items-center gap-2 text-[#f6d976]">
+          <div className="flex items-center gap-2 text-[#f6d976] drop-shadow-[0_2px_6px_rgba(18,6,11,0.8)]">
             <span className="w-2.5 h-2.5 rounded-full bg-[#ff5d77] animate-pulse" aria-hidden="true" />
             <span className="font-mono-timer text-2xl font-medium text-white">
               {formatDuration(elapsedSec)}
@@ -418,7 +458,7 @@ export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardPr
       )}
 
       {(stage === 'preview' || stage === 'uploading') && audioUrl && (
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
           <div className="flex items-center gap-3 rounded-2xl bg-black/25 border border-[#ffd0df]/30 px-3.5 py-2.5">
             <button
               type="button"
@@ -463,12 +503,26 @@ export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardPr
 
           <input
             type="text"
-            maxLength={60}
+            required
+            maxLength={80}
             value={callerName}
             onChange={(e) => setCallerName(e.target.value)}
-            placeholder="Tu nombre (opcional)"
-            aria-label="Tu nombre (opcional)"
-            className="w-full rounded-xl bg-black/25 border border-[#ffd0df]/35 px-4 py-3 text-sm text-white placeholder:text-[#f2cbd7]/75 focus:border-[#f6d976] focus:outline-none"
+            placeholder="Tu nombre"
+            aria-label="Tu nombre"
+            autoComplete="name"
+            className="w-full rounded-xl bg-black/28 border border-[#ffd0df]/38 px-4 py-3 text-sm text-white placeholder:text-[#f6dbe3]/85 focus:border-[#f6d976] focus:outline-none"
+          />
+
+          <input
+            type="email"
+            required
+            maxLength={120}
+            value={callerEmail}
+            onChange={(e) => setCallerEmail(e.target.value)}
+            placeholder="Tu correo electrónico"
+            aria-label="Tu correo electrónico"
+            autoComplete="email"
+            className="w-full rounded-xl bg-black/28 border border-[#ffd0df]/38 px-4 py-3 text-sm text-white placeholder:text-[#f6dbe3]/85 focus:border-[#f6d976] focus:outline-none"
           />
 
           <button
@@ -483,8 +537,8 @@ export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardPr
       )}
 
       {stage === 'sent' && (
-        <div className="text-center py-4 space-y-4">
-          <div className="mx-auto w-14 h-14 rounded-full bg-[#178a57]/30 border border-[#72e0ac]/50 text-[#aef5d3] flex items-center justify-center">
+        <div className="text-center py-4 space-y-4 drop-shadow-[0_2px_8px_rgba(18,6,11,0.8)]">
+          <div className="mx-auto w-14 h-14 rounded-full bg-[#178a57]/35 border border-[#72e0ac]/55 text-[#aef5d3] flex items-center justify-center">
             <Check className="w-7 h-7" />
           </div>
           <p className="font-display text-2xl font-semibold text-white">
@@ -501,13 +555,16 @@ export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardPr
       )}
 
       {errorMsg && (
-        <p role="alert" className="mt-4 text-center text-xs font-medium text-[#ffd0d8]">
+        <p
+          role="alert"
+          className="mt-4 text-center text-xs font-medium text-[#fff0f4] bg-[#8d1827]/75 border border-[#ffb8c8]/40 rounded-lg px-3 py-2"
+        >
           {errorMsg}
         </p>
       )}
 
       {/* Direct WhatsApp Business button */}
-      <div className="mt-7 pt-5 border-t border-white/18 space-y-2">
+      <div className="mt-6 pt-5 border-t border-white/20 space-y-2">
         {whatsappUrl ? (
           <a
             href={whatsappUrl}
@@ -529,7 +586,7 @@ export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardPr
           </button>
         )}
         {whatsappNotice && !whatsappUrl && (
-          <p className="text-center text-xs text-[#f6ceda]">
+          <p className="text-center text-xs text-[#ffe0ec] drop-shadow-[0_1px_4px_rgba(18,6,11,0.8)]">
             Configura tu número en{' '}
             <button
               type="button"

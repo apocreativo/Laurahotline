@@ -18,6 +18,7 @@ export interface PublicSettings {
 export interface VoiceMessageRecord {
   id: string;
   callerName: string;
+  callerEmail: string;
   topic: HotlineTopic;
   note: string;
   contact: string;
