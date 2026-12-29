@@ -342,6 +342,7 @@ export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardPr
       const audioBase64 = await blobToBase64(audioBlob);
       const response = await fetch('/api/messages', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           audioBase64,
@@ -354,11 +355,20 @@ export function VoiceRecorderCard({ settings, onOpenAdmin }: VoiceRecorderCardPr
         }),
       });
 
-      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      const contentType = response.headers.get('content-type') || '';
+      const payload = contentType.includes('application/json')
+        ? ((await response.json().catch(() => ({}))) as { error?: string })
+        : {};
       if (!response.ok) {
-        setErrorMsg(
-          payload.error || `No se pudo enviar (${response.status}). Intenta de nuevo.`
-        );
+        if (response.status === 404 && !payload.error) {
+          setErrorMsg(
+            'El servidor de mensajes (/api/messages) no está activo en esta vista (404). Abre la vista de desarrollo o vuelve a publicar la app.'
+          );
+        } else {
+          setErrorMsg(
+            payload.error || `No se pudo enviar (${response.status}). Intenta de nuevo.`
+          );
+        }
         setStage('preview');
         return;
       }

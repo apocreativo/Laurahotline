@@ -299,11 +299,16 @@ app.set('trust proxy', 1);
 const smallJsonParser = express.json({ limit: '100kb' });
 const messageJsonParser = express.json({ limit: '18mb' });
 app.use((req: Request, res: Response, next: NextFunction) => {
-  if (req.path === '/api/messages' && req.method === 'POST') {
+  if (req.path.replace(/\/+$/, '') === '/api/messages' && req.method === 'POST') {
     next();
     return;
   }
   smallJsonParser(req, res, next);
+});
+
+// Public health check
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.json({ ok: true });
 });
 
 // Public hotline settings (non-sensitive)
