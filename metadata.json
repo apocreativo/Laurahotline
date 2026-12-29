@@ -1,0 +1,6 @@
+{
+  "name": "Menopause Hotline",
+  "description": "Tu línea 24/7 de quejas hormonales: deja tu mensaje de voz privado, contacta directo por WhatsApp Business y escucha los audios desde el panel de administración.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
