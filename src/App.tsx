@@ -36,41 +36,59 @@ export default function App() {
   }, []);
 
   return (
-    <div className="relative min-h-dvh w-full overflow-hidden bg-[#2a1b20]">
-      {/* Full-bleed studio photo background */}
+    <div className="relative min-h-dvh w-full overflow-hidden bg-[#241219]">
+      {/* Full-bleed studio photo background with lighter scrim so the photo shines through */}
       <img
         src={STUDIO_BG_URL}
         alt=""
         aria-hidden="true"
-        className="fixed inset-0 w-full h-full object-cover object-[62%_20%]"
+        className="fixed inset-0 w-full h-full object-cover object-[64%_18%] sm:object-[62%_16%]"
       />
       <div
         aria-hidden="true"
-        className="fixed inset-0 bg-gradient-to-r from-[#23161b]/72 via-[#23161b]/40 to-[#23161b]/18"
+        className="fixed inset-0 bg-gradient-to-r from-[#210f16]/42 via-[#241118]/18 to-[#1c0c12]/8"
+      />
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 bg-gradient-to-t from-[#1c0c12]/42 via-transparent to-[#1c0c12]/22"
       />
 
-      {/* Discreet top-right Admin trigger */}
+      {/* Discreet translucent Admin trigger */}
       <div className="fixed top-4 right-4 sm:top-6 sm:right-6 z-20">
         <button
           type="button"
           onClick={() => setAdminOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-full bg-[#fdf5f6]/90 hover:bg-white text-[#23191c] text-xs font-semibold px-3.5 py-2 shadow-md backdrop-blur-sm transition-colors whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 rounded-full bg-[#2b141d]/55 hover:bg-[#2b141d]/80 text-[#fff6f8] border border-[#ffd0df]/35 text-xs font-semibold px-4 py-2 backdrop-blur-md shadow-lg transition-colors whitespace-nowrap"
         >
-          <Lock className="w-3.5 h-3.5 text-[#a91e30]" />
+          <Lock className="w-3.5 h-3.5 text-[#f6d976]" />
           Admin
         </button>
       </div>
 
-      {/* Single clean focal screen */}
-      <main className="relative z-10 min-h-dvh max-w-6xl mx-auto px-5 sm:px-10 py-16 flex items-center justify-center lg:justify-start">
-        <div className="w-full max-w-md space-y-5">
-          <p className="font-display text-xl sm:text-2xl leading-snug text-[#fdf5f6] text-center lg:text-left text-balance drop-shadow-[0_2px_10px_rgba(24,14,18,0.65)]">
-            Desahógate sin pena: deja tu mensaje con lo que quieras compartir, aquí te escuchamos.
-          </p>
+      {/* Single striking Hotline screen */}
+      <main className="relative z-10 min-h-dvh max-w-6xl mx-auto px-5 sm:px-10 py-14 flex items-center justify-center lg:justify-between gap-10">
+        <div className="w-full max-w-md space-y-6">
+          {/* Editorial hotline headline echoing the studio neon sign */}
+          <div className="space-y-2.5 text-center lg:text-left">
+            <h1 className="font-display italic text-[clamp(2rem,3.8vw,3rem)] leading-[1.08] font-semibold text-[#ffe4ef] neon-sign-glow text-balance">
+              No es personal, es hormonal
+            </h1>
+            <p className="text-sm sm:text-base text-[#fff2f6] leading-relaxed text-balance drop-shadow-[0_2px_10px_rgba(18,6,11,0.75)]">
+              Desahógate sin pena: deja tu mensaje con lo que quieras compartir, aquí te escuchamos.
+            </p>
+          </div>
+
           <VoiceRecorderCard
             settings={settings}
             onOpenAdmin={() => setAdminOpen(true)}
           />
+        </div>
+
+        {/* Quiet editorial stamp at bottom-right letting the studio portrait breathe */}
+        <div className="hidden lg:flex self-end pb-4 text-right">
+          <p className="text-xs font-medium tracking-wide text-[#ffe8f0]/90 drop-shadow-[0_2px_8px_rgba(15,5,9,0.85)]">
+            Café · Hormonas · Humor · Vida real
+          </p>
         </div>
       </main>
 
